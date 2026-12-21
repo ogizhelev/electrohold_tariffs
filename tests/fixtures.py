@@ -77,3 +77,21 @@ INCOMPLETE_PAGE_HTML = """
   <tr><td>Дневна</td><td>0,12854 €/кВтч</td></tr>
 </table></body></html>
 """
+
+# The live page as of 2026-12: only the FINAL price carries "€/кВтч"; the energy
+# price is a bare number. The header still has two price columns, so the parser
+# must align by numeric cells, not by "€" count, and must not warn.
+UNSIGNED_ENERGY_PRICE_PAGE_HTML = """
+<html><body>
+  <table>
+    <tr>
+      <th>Измерване</th><th>Зона в денонощието</th>
+      <th>Цена на електрическата енергия</th>
+      <th>Крайни цени за електрическа енергия за битови клиенти с включени мрежови услуги в евро/кВтч</th>
+    </tr>
+    <tr><td>Две скали</td><td>Дневна</td><td>0,09297</td><td>0,12854 €/кВтч</td></tr>
+    <tr><td>Две скали</td><td>Нощна</td><td>0,04103</td><td>0,07660 €/кВтч</td></tr>
+    <tr><td>Една скала</td><td>Всички часове</td><td>0,09297</td><td>0,12854 €/кВтч</td></tr>
+  </table>
+</body></html>
+"""
