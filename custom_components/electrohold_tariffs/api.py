@@ -35,6 +35,11 @@ _LOGGER = logging.getLogger(__name__)
 # Matches values such as "0,12854 €" or "0.12854 €".
 _EURO_VALUE_PATTERN: Final[Pattern[str]] = re.compile(r"(\d+[,.]\d+)\s*€")
 
+# Matches a cell that *starts* with a decimal price, with or without a currency
+# sign, e.g. "0,04103" or "0,07660 €/кВтч". The live page writes the energy
+# price without a "€" and only the final price with one.
+_LEADING_NUMBER_PATTERN: Final[Pattern[str]] = re.compile(r"^\s*(\d+[,.]\d+)")
+
 
 class ElectroholdApiError(Exception):
     """Base class for all errors raised by :class:`ElectroholdApiClient`."""
@@ -182,7 +187,10 @@ class ElectroholdApiClient:
           1. Header-aligned: the Nth euro value, where N is the final-price
              column's ordinal among price columns (immune to magnitude, leading
              label cells and rowspan).
-          2. Positional fallback: the last (right-most) euro value — the final
+          2. Header-aligned over numeric cells: the same, but counting every
+             cell that starts with a price, whether or not it carries a "€"
+             (the page may sign only some of its price columns).
+          3. Positional fallback: the last (right-most) euro value — the final
              price always sits to the right of the energy price.
         The chosen value must pass the sanity range or it is rejected.
         """
@@ -196,15 +204,22 @@ class ElectroholdApiClient:
             if not euros:
                 continue
 
+            numbers = [
+                value
+                for cell in row
+                if (value := cls._leading_number(cell)) is not None
+            ]
+
             chosen: float | None = None
-            if (
-                target_ord is not None
-                and price_col_count is not None
-                and len(euros) == price_col_count
-                and target_ord < len(euros)
-            ):
-                chosen = euros[target_ord]
-            else:
+            if target_ord is not None and price_col_count is not None:
+                for candidates in (euros, numbers):
+                    if len(candidates) == price_col_count and target_ord < len(
+                        candidates
+                    ):
+                        chosen = candidates[target_ord]
+                        break
+
+            if chosen is None:
                 chosen = euros[-1]
                 _LOGGER.warning(
                     "Header-based column match unavailable for %s tariff; falling "
@@ -249,6 +264,14 @@ class ElectroholdApiClient:
     def _euro_value(text: str) -> float | None:
         """Return the first euro amount in ``text`` as a float, or None."""
         match = _EURO_VALUE_PATTERN.search(text)
+        if not match:
+            return None
+        return float(match.group(1).replace(",", "."))
+
+    @staticmethod
+    def _leading_number(text: str) -> float | None:
+        """Return the decimal number a cell starts with, or None."""
+        match = _LEADING_NUMBER_PATTERN.search(text)
         if not match:
             return None
         return float(match.group(1).replace(",", "."))

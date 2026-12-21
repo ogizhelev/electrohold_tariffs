@@ -8,6 +8,7 @@ from .fixtures import (
     NO_HEADER_PAGE_HTML,
     RISEN_BASE_PAGE_HTML,
     TARIFF_PAGE_HTML,
+    UNSIGNED_ENERGY_PRICE_PAGE_HTML,
     WITH_VAT_COLUMN_PAGE_HTML,
 )
 
@@ -35,6 +36,16 @@ def test_avoids_vat_inclusive_column(api):
 
     assert tariffs.day_base == pytest.approx(0.12854)
     assert tariffs.night_base == pytest.approx(0.07660)
+
+
+def test_energy_price_without_euro_sign_matches_header_without_warning(api, caplog):
+    """Live page: bare energy price + signed final price is a normal layout."""
+    with caplog.at_level("WARNING"):
+        tariffs = api.ElectroholdApiClient.parse_tariffs(UNSIGNED_ENERGY_PRICE_PAGE_HTML)
+
+    assert tariffs.day_base == pytest.approx(0.12854)
+    assert tariffs.night_base == pytest.approx(0.07660)
+    assert not caplog.records
 
 
 def test_falls_back_to_rightmost_when_header_unreadable(api):
