@@ -10,8 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
-from re import Pattern
 from typing import Final
 
 import aiohttp
@@ -32,13 +30,8 @@ from .models import ElectroholdTariffs
 
 _LOGGER = logging.getLogger(__name__)
 
-# Matches values such as "0,12854 €" or "0.12854 €".
-_EURO_VALUE_PATTERN: Final[Pattern[str]] = re.compile(r"(\d+[,.]\d+)\s*€")
-
-# Matches a cell that *starts* with a decimal price, with or without a currency
-# sign, e.g. "0,04103" or "0,07660 €/кВтч". The live page writes the energy
-# price without a "€" and only the final price with one.
-_LEADING_NUMBER_PATTERN: Final[Pattern[str]] = re.compile(r"^\s*(\d+[,.]\d+)")
+# Characters that can make up a decimal price such as "0,12854" or "0.12854".
+_NUMBER_CHARS: Final = "0123456789,."
 
 
 class ElectroholdApiError(Exception):
@@ -261,17 +254,47 @@ class ElectroholdApiClient:
         return any(needle in lowered for needle in needles)
 
     @staticmethod
-    def _euro_value(text: str) -> float | None:
-        """Return the first euro amount in ``text`` as a float, or None."""
-        match = _EURO_VALUE_PATTERN.search(text)
-        if not match:
-            return None
-        return float(match.group(1).replace(",", "."))
+    def _decimal(token: str) -> float | None:
+        """Return ``token`` as a float if it is ``digits`` + one ``,``/``.`` + ``digits``.
 
-    @staticmethod
-    def _leading_number(text: str) -> float | None:
-        """Return the decimal number a cell starts with, or None."""
-        match = _LEADING_NUMBER_PATTERN.search(text)
-        if not match:
+        Anything else (no separator, two separators such as a thousands
+        grouping, a stray character) is rejected rather than guessed at.
+        """
+        parts = token.replace(",", ".").split(".")
+        if len(parts) != 2 or not all(part.isascii() and part.isdigit() for part in parts):
             return None
-        return float(match.group(1).replace(",", "."))
+        return float(f"{parts[0]}.{parts[1]}")
+
+    @classmethod
+    def _euro_value(cls, text: str) -> float | None:
+        """Return the first euro amount in ``text`` as a float, or None.
+
+        An amount is a decimal number directly followed (whitespace allowed) by
+        ``€``, e.g. ``"0,12854 €/кВтч"``.
+        """
+        position = text.find("€")
+        while position != -1:
+            end = position
+            while end > 0 and text[end - 1].isspace():
+                end -= 1
+            start = end
+            while start > 0 and text[start - 1] in _NUMBER_CHARS:
+                start -= 1
+            value = cls._decimal(text[start:end])
+            if value is not None:
+                return value
+            position = text.find("€", position + 1)
+        return None
+
+    @classmethod
+    def _leading_number(cls, text: str) -> float | None:
+        """Return the decimal number a cell starts with, or None.
+
+        Used for price cells that carry no currency sign, e.g. ``"0,04103"``
+        or ``"0,07660 €/кВтч"``.
+        """
+        stripped = text.lstrip()
+        end = 0
+        while end < len(stripped) and stripped[end] in _NUMBER_CHARS:
+            end += 1
+        return cls._decimal(stripped[:end])

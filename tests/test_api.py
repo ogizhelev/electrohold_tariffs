@@ -87,3 +87,24 @@ def test_euro_value_handles_both_decimal_separators(api):
     assert euro("0,12478 €/кВтч") == pytest.approx(0.12478)
     assert euro("0.12478 €") == pytest.approx(0.12478)
     assert euro("no price here") is None
+
+
+def test_euro_value_edge_cases(api):
+    """Spacing around the sign, missing numbers and ambiguous numbers."""
+    euro = api.ElectroholdApiClient._euro_value
+    assert euro("0,12478€/кВтч") == pytest.approx(0.12478)  # no space before the sign
+    assert euro("цена: 0,5 € и 0,7 €") == pytest.approx(0.5)  # first amount wins
+    assert euro("0,04103") is None  # no euro sign
+    assert euro("€/кВтч") is None  # sign without a number
+    assert euro("1.234,56 €") is None  # two separators: not guessed at
+    assert euro("12 €") is None  # no decimal part
+
+
+def test_leading_number_with_and_without_euro_sign(api):
+    """A cell may start with a bare price or a signed one."""
+    number = api.ElectroholdApiClient._leading_number
+    assert number("0,04103") == pytest.approx(0.04103)
+    assert number("  0.07660 €/кВтч") == pytest.approx(0.0766)
+    assert number("Две скали") is None
+    assert number("") is None
+    assert number("Нощна 0,5") is None  # must START with the number
